@@ -39,6 +39,14 @@ def retry_time(value: str) -> datetime:
 
 
 class PttCollector:
+    source_code = "ptt"
+
+    def external_id(self, path: str) -> str:
+        return path.removeprefix("/bbs/").removesuffix(".html")
+
+    def reference_path(self, key: str) -> str:
+        return "/bbs/" + key + ".html"
+
     def __init__(self, config: Settings, client: httpx.AsyncClient, secret: bytes):
         self.cfg = config
         self.http = client
@@ -66,7 +74,7 @@ class PttCollector:
             return
         if (
             not re.fullmatch(
-                rf"/bbs/{re.escape(self.board)}/(?:index\d*\.html|{ARTICLE})", path
+                rf"/bbs/{re.escape(self.board)}/(?:index\d*\.html|{ARTICLE})?", path
             )
             or not self.rules
             or not self.rules.can_fetch(self.cfg.ptt_base_url + path, AGENT)
@@ -103,9 +111,12 @@ class PttCollector:
         r: httpx.Response = await retry(self.request, path)
         if r.status_code in (301, 302):
             target = urljoin(str(r.url), r.headers.get("location", ""))
-            if target != self.cfg.ptt_base_url + path or path == "/robots.txt":
+            if (
+                path != f"/bbs/{self.board}/index.html"
+                or target != self.cfg.ptt_base_url + f"/bbs/{self.board}/"
+            ):
                 raise CollectionError("ACCESS_DENIED")
-            r = await retry(self.request, path)
+            r = await retry(self.request, f"/bbs/{self.board}/")
         if r.status_code == 429:
             raise CollectionError(
                 "RATE_LIMITED", retry_time(r.headers.get("Retry-After", ""))

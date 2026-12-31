@@ -116,3 +116,55 @@ async def test_rules():
         with pytest.raises(CollectionError):
             await c.validate_access("Stock")
         assert c.requests == 1
+
+
+def test_truncation_and_identical_comments():
+    ref = index_page("Stock", INDEX.replace("BOARD", "Stock")).entries[0]
+    with pytest.raises(CollectionError, match="TRUNCATED_DOCUMENT"):
+        article(ref, HTML.split('<div class="push">')[0], b"key")
+    push = HTML[HTML.index('<div class="push"') :].split("</div>")[0] + "</div>"
+    raw = HTML.replace(push, push * 2)
+    data = article(ref, raw, b"key")
+    assert len({c.external_id for c in data.comments}) == 4
+    assert data == article(ref, raw, b"key")
+    with pytest.raises(CollectionError, match="PARTIAL_COMMENTS"):
+        article(ref, HTML.replace("push-content", "other"), b"key")
+
+
+async def test_incremental_checkpoint(monkeypatch):
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from app.collectors.runner import Report, Runner
+    from app.models import Target
+
+    calls = []
+
+    def respond(req):
+        calls.append(req.url.path)
+        if req.url.path == "/robots.txt":
+            return httpx.Response(200, text="User-agent: *\nAllow: /")
+        page = INDEX.replace("BOARD", "Stock")
+        if req.url.path.endswith("12.html"):
+            page = page.replace("A01", "A00")
+        return httpx.Response(200, text=page)
+
+    monkeypatch.setattr(asyncio, "sleep", AsyncMock())
+    cfg = Settings(database_password="test", ptt_enabled=True)
+    async with (
+        httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http,
+        AsyncSession() as db,
+    ):
+        collector = PttCollector(cfg, http, b"k")
+        await collector.validate_access("Stock")
+        runner = Runner(db, collector, cfg, True)
+        target = Target(
+            value="Stock", cursor={"head": "/bbs/Stock/M.1735659000.A.A00.html"}
+        )
+        state, refs = await runner.discover(target, 1, Report())
+        assert state["page"].endswith("12.html") and len(refs) == 1
+        target.cursor = state
+        state, refs = await runner.discover(target, 1, Report())
+        assert state["page"] is None and not refs
+        target.cursor = {"pending": ["/bbs/Stock/M.1735659000.A.A01.html"]}
+        _, refs = await runner.discover(target, 1, Report())
+        assert len(refs) == 1 and len(calls) == 3

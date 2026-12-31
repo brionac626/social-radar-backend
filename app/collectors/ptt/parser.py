@@ -38,6 +38,10 @@ def field(node: Tag, selector: str) -> str:
 
 
 def document(html: str) -> BeautifulSoup:
+    if re.search(r"<html\b", html, re.IGNORECASE) and not re.search(
+        r"</html\s*>", html, re.IGNORECASE
+    ):
+        raise CollectionError("TRUNCATED_DOCUMENT")
     soup = BeautifulSoup(html, "lxml")
     if soup.select_one(
         '.over18-notice, form[action*="over18"], input[type=password], #challenge-form, .g-recaptcha, #cf-challenge-running'
@@ -149,6 +153,10 @@ def comments(main: Tag, posted: datetime, secret: bytes, key: str) -> list[Inter
 
 def article(ref: Reference, html: str, secret: bytes) -> Article:
     main = document(html).select_one("#main-content")
+    if len(re.findall(r"<div\b", html, re.IGNORECASE)) > len(
+        re.findall(r"</div\s*>", html, re.IGNORECASE)
+    ):
+        raise CollectionError("TRUNCATED_DOCUMENT")
     if (
         main is None
         or not main.select_one(".article-metaline")

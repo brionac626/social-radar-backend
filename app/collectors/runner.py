@@ -41,10 +41,6 @@ def now() -> datetime:
     return datetime.now(UTC)
 
 
-def path_key(path: str) -> str:
-    return path.removeprefix("/bbs/").removesuffix(".html")
-
-
 class Runner:
     def __init__(
         self, db: AsyncSession, collector: BaseCollector, cfg: Settings, dry: bool
@@ -90,7 +86,7 @@ class Runner:
             post = await db.scalar(
                 select(Post).where(
                     Post.source_id == t.source_id,
-                    Post.external_id == path_key(ref.path),
+                    Post.external_id == self.collector.external_id(ref.path),
                 )
             )
             if (
@@ -125,6 +121,10 @@ class Runner:
         return (0, 0, 0, 0, 1)
 
     async def run(self, target_id: UUID, limit: int, check: bool = False) -> Report:
+        if check and not self.dry:
+            raise ValueError("access checks must be read-only")
+        if limit < 1 or limit > self.cfg.ptt_max_posts_per_run:
+            raise ValueError("invalid limit")
         result = Report(status="RUNNING")
         db = self.db
         start = self.collector.requests
@@ -134,7 +134,12 @@ class Runner:
                 await db.scalars(
                     select(Target)
                     .join(Source)
-                    .where(Target.id == target_id, Target.enabled, Source.enabled)
+                    .where(
+                        Target.id == target_id,
+                        Target.enabled,
+                        Source.enabled,
+                        Source.code == self.collector.source_code,
+                    )
                 )
             ).one()
             source_id = t.source_id
@@ -177,7 +182,10 @@ class Runner:
                     )
                     paths = list(
                         dict.fromkeys(
-                            [*pending, *("/bbs/" + key + ".html" for key in due)]
+                            [
+                                *pending,
+                                *(self.collector.reference_path(key) for key in due),
+                            ]
                         )
                     )[:limit]
                 for path in paths:
