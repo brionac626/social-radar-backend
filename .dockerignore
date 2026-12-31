@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.astro/
+.env*
+!.env.example
+*.dump
+.venv/
+__pycache__/
+.next/
+.git
