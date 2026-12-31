@@ -20,6 +20,18 @@ class Settings(BaseSettings):
     database_name: str = "radar"
     cors_origins: list[str] = ["http://localhost:3000"]
 
+    ptt_enabled: bool = False
+    ptt_base_url: Literal["https://www.ptt.cc"] = "https://www.ptt.cc"
+    ptt_initial_post_limit: int = Field(default=10, ge=1, le=30)
+    ptt_max_posts_per_run: int = Field(default=30, ge=1, le=30)
+    ptt_max_index_pages: int = Field(default=3, ge=1, le=3)
+    ptt_request_interval_seconds: float = Field(default=3, ge=3)
+    ptt_request_timeout_seconds: float = Field(default=10, gt=0)
+    ptt_max_retries: int = Field(default=2, ge=0, le=2)
+    ptt_concurrency: int = Field(default=1, ge=1, le=1)
+    ptt_retention_days: int = Field(default=7, ge=1, le=7)
+    author_pseudonym_secret: SecretStr = SecretStr("")
+
     @property
     def url(self) -> URL:
         return URL.create(

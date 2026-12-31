@@ -18,7 +18,7 @@ jobs:
         ports: ['5432:5432']
         options: --health-cmd="pg_isready -U postgres" --health-interval=5s --health-retries=12
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: astral-sh/setup-uv@v6
         with:
           version: '0.13.9'
@@ -31,4 +31,8 @@ jobs:
           uv run alembic downgrade base
           uv run alembic upgrade head
           uv run pytest -q
+          uv run radar targets list
+          uv run radar jobs list --source ptt
+          uv run radar stats --source ptt
+          uv run radar retention cleanup --dry-run
       - run: docker build -t radar-api .
